@@ -1,11 +1,12 @@
 """Send an FCM alert to devices whose saved brands/categories match one offer."""
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 
 from config import logger
 from database.db import get_session
 from database.models import DeviceToken, Email, Offer, OfferNotification
+from services.brand_names import brand_key
 from services.jobs.base import BackgroundJob, WorkItem
 from services.offer_matching import matching_profile_rows
 from services.offer_notifications import notification_copy
@@ -17,6 +18,9 @@ _DEAD_TOKEN_ERRORS = {"UNREGISTERED", "INVALID_ARGUMENT", "NOT_FOUND"}
 # offers for sales that are long over — those are kept, but not pushed.
 _MAX_PUSH_EMAIL_AGE = timedelta(days=7)
 _SAME_CONTENT_WINDOW = timedelta(days=7)
+# A brand sending several offers at once (one email often yields 3+) must
+# reach each device as at most one push per brand in this window.
+_BRAND_COOLDOWN = timedelta(hours=12)
 
 
 def stale_reason(offer, email_received_at) -> str | None:
@@ -58,6 +62,56 @@ def _recently_sent_same_content(session, offer, device_ids: list[str]) -> set[st
         )
     )
     return {row.device_id for row in rows}
+
+
+def _recently_notified_same_brand(session, offer, device_ids: list[str]) -> set[str]:
+    key = brand_key(offer.brand)
+    if not key or not device_ids:
+        return set()
+    since = datetime.now(timezone.utc).replace(tzinfo=None) - _BRAND_COOLDOWN
+    rows = (
+        session.query(OfferNotification.device_id, Offer.brand)
+        .join(Offer, Offer.id == OfferNotification.offer_id)
+        .filter(
+            OfferNotification.device_id.in_(device_ids),
+            OfferNotification.created_at >= since,
+            Offer.id != offer.id,
+        )
+    )
+    return {row.device_id for row in rows if brand_key(row.brand) == key}
+
+
+def _claim_recipients(session, offer, recipients: list[dict]) -> list[dict]:
+    """Record the notification before sending, under a per-brand lock held
+    until this session commits — otherwise parallel jobs for several offers
+    of one brand all pass the cooldown check before any of them is recorded."""
+    key = brand_key(offer.brand)
+    if key:
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"offer-push:{key}"})
+    device_ids = [r["device_id"] for r in recipients]
+    skip = _recently_notified_same_brand(session, offer, device_ids)
+    skip |= {
+        device_id for (device_id,) in session.query(OfferNotification.device_id).filter(
+            OfferNotification.offer_id == offer.id,
+            OfferNotification.device_id.in_(device_ids),
+        )
+    }
+    claimed = [r for r in recipients if r["device_id"] not in skip]
+    for recipient in claimed:
+        session.add(OfferNotification(
+            device_id=recipient["device_id"],
+            offer_id=offer.id,
+            user_id=recipient.get("user_id"),
+        ))
+    return claimed
+
+
+def _release_claims(offer_id: int, device_ids: list[str]) -> None:
+    with get_session() as session:
+        session.query(OfferNotification).filter(
+            OfferNotification.offer_id == offer_id,
+            OfferNotification.device_id.in_(device_ids),
+        ).delete(synchronize_session=False)
 
 
 class NotifyMatchingOfferJob(BackgroundJob):
@@ -119,13 +173,14 @@ class NotifyMatchingOfferJob(BackgroundJob):
                 )
             }
             already |= _recently_sent_same_content(session, offer, device_ids)
+            already |= _recently_notified_same_brand(session, offer, device_ids)
             pending_ids = [d for d in device_ids if d not in already]
             if not pending_ids:
                 if job_id:
                     job_service.append_log(
                         job_id,
                         f"Offer #{offer_id}: {len(device_ids)} matching profile(s), "
-                        f"all already notified",
+                        f"all already notified or in the 12h {offer.brand!r} cooldown",
                         severity="info", category="push",
                     )
                 return []
@@ -204,40 +259,36 @@ class NotifyMatchingOfferJob(BackgroundJob):
                 return "skipped"
             title, body, data = notification_copy(offer)
             image = offer.image_url if (offer.image_url or "").startswith("https://") else None
+            brand = offer.brand
+            claimed = _claim_recipients(session, offer, recipients)
 
-        tokens = [r["token"] for r in recipients]
-        response = fcm_client.send_multicast(tokens, title, body, data, image=image)
+        if not claimed:
+            job_service.append_log(
+                job_id,
+                f"{item.label}: 0 sent — all already notified or in the 12h {brand!r} cooldown",
+                severity="info", category="push",
+            )
+            return "skipped"
+
+        tokens = [r["token"] for r in claimed]
+        try:
+            response = fcm_client.send_multicast(tokens, title, body, data, image=image)
+        except Exception:
+            _release_claims(offer_id, [r["device_id"] for r in claimed])
+            raise
 
         dead_tokens = []
-        sent_devices = []
-        for recipient, resp in zip(recipients, response.responses):
+        failed_devices = []
+        for recipient, resp in zip(claimed, response.responses):
             if resp.success:
-                sent_devices.append(recipient)
                 continue
+            failed_devices.append(recipient["device_id"])
             code = getattr(resp.exception, "code", None) or getattr(resp.exception, "reason", None)
             if str(code).upper() in _DEAD_TOKEN_ERRORS:
                 dead_tokens.append(recipient["token"])
 
-        if sent_devices:
-            with get_session() as session:
-                already_notified = {
-                    device_id for (device_id,) in (
-                        session.query(OfferNotification.device_id)
-                        .filter(
-                            OfferNotification.offer_id == offer_id,
-                            OfferNotification.device_id.in_([r["device_id"] for r in sent_devices]),
-                        )
-                        .all()
-                    )
-                }
-                for recipient in sent_devices:
-                    if recipient["device_id"] in already_notified:
-                        continue
-                    session.add(OfferNotification(
-                        device_id=recipient["device_id"],
-                        offer_id=offer_id,
-                        user_id=recipient.get("user_id"),
-                    ))
+        if failed_devices:
+            _release_claims(offer_id, failed_devices)
 
         if dead_tokens:
             with get_session() as session:

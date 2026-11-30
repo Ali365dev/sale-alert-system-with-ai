@@ -16,6 +16,8 @@ def _fresh_offer(request, mocker):
         mocker.patch.object(notify_matching_offer, "_stale_reason_for", return_value=None)
     if "same_content" not in request.node.name:
         mocker.patch.object(notify_matching_offer, "_recently_sent_same_content", return_value=set())
+    if "brand_cooldown" not in request.node.name:
+        mocker.patch.object(notify_matching_offer, "_recently_notified_same_brand", return_value=set())
 
 
 def _offer(**kwargs):
@@ -224,3 +226,92 @@ def test_same_content_check_needs_a_title_and_brand(mock_session):
     offer = SimpleNamespace(id=1, brand="Levi's", title=None)
     assert notify_matching_offer._recently_sent_same_content(mock_session, offer, ["dev-a"]) == set()
     mock_session.query.assert_not_called()
+
+
+def test_brand_cooldown_skips_devices_notified_for_same_brand(mock_session):
+    offer = SimpleNamespace(id=1501, brand="Cat Footwear")
+    mock_session.query.return_value.join.return_value.filter.return_value = [
+        SimpleNamespace(device_id="dev-a", brand="CAT FOOTWEAR"),
+        SimpleNamespace(device_id="dev-b", brand="Skechers"),
+    ]
+
+    result = notify_matching_offer._recently_notified_same_brand(mock_session, offer, ["dev-a", "dev-b", "dev-c"])
+    assert result == {"dev-a"}
+
+
+def test_brand_cooldown_window_is_12_hours(mock_session):
+    offer = SimpleNamespace(id=1501, brand="Cat Footwear")
+    mock_session.query.return_value.join.return_value.filter.return_value = []
+    before = datetime.utcnow()
+
+    notify_matching_offer._recently_notified_same_brand(mock_session, offer, ["dev-a"])
+
+    since_clause = mock_session.query.return_value.join.return_value.filter.call_args.args[1]
+    since = since_clause.right.value
+    assert timedelta(hours=11, minutes=59) < before - since < timedelta(hours=12, minutes=1)
+
+
+def test_brand_cooldown_needs_a_brand(mock_session):
+    offer = SimpleNamespace(id=1, brand=None)
+    assert notify_matching_offer._recently_notified_same_brand(mock_session, offer, ["dev-a"]) == set()
+    mock_session.query.assert_not_called()
+
+
+def test_brand_cooldown_claim_records_before_send_and_skips_cooled_down(mocker, mock_session):
+    mocker.patch.object(notify_matching_offer, "_recently_notified_same_brand", return_value={"dev-2"})
+    offer = _offer(id=9, brand="Cat Footwear")
+    recipients = [
+        {"token": "t1", "device_id": "dev-1", "user_id": "u1"},
+        {"token": "t2", "device_id": "dev-2", "user_id": "u2"},
+    ]
+
+    claimed = notify_matching_offer._claim_recipients(mock_session, offer, recipients)
+
+    assert [r["device_id"] for r in claimed] == ["dev-1"]
+    lock_sql = str(mock_session.execute.call_args.args[0])
+    assert "pg_advisory_xact_lock" in lock_sql
+    assert mock_session.execute.call_args.args[1] == {"key": "offer-push:cat-footwear"}
+    saved = mock_session.add.call_args.args[0]
+    assert (saved.device_id, saved.offer_id) == ("dev-1", 9)
+
+
+def test_brand_cooldown_process_item_sends_nothing_when_all_cooled_down(mocker, mock_get_session, mock_session):
+    mocker.patch.object(notify_matching_offer, "_recently_notified_same_brand", return_value={"dev-1"})
+    mocker.patch("jobs.notify_matching_offer.get_session", mock_get_session)
+    mocker.patch("services.job_service.get_job", return_value={"payload": {"offer_id": 9}})
+    append_log = mocker.patch("services.job_service.append_log")
+    mock_session.query.return_value.filter.return_value.first.return_value = _offer(brand="Cat Footwear")
+    send = mocker.patch("services.push.fcm_client.send_multicast")
+
+    item = SimpleNamespace(id=[{"token": "fcm-1", "device_id": "dev-1", "user_id": "u1"}], label="Offer 9: 1 device(s)")
+    assert NotifyMatchingOfferJob().process_item(1, item) == "skipped"
+    send.assert_not_called()
+    assert "12h" in append_log.call_args.args[1]
+
+
+def test_process_item_releases_claims_for_failed_sends(mocker, mock_get_session, mock_session):
+    mocker.patch("jobs.notify_matching_offer.get_session", mock_get_session)
+    mocker.patch("services.job_service.get_job", return_value={"payload": {"offer_id": 9}})
+    mocker.patch("services.job_service.append_log")
+    mock_session.query.return_value.filter.return_value.first.return_value = _offer()
+    mocker.patch(
+        "services.push.fcm_client.send_multicast",
+        return_value=SimpleNamespace(
+            success_count=1,
+            failure_count=1,
+            responses=[
+                SimpleNamespace(success=True, exception=None),
+                SimpleNamespace(success=False, exception=SimpleNamespace(code="INTERNAL")),
+            ],
+        ),
+    )
+    item = SimpleNamespace(
+        id=[
+            {"token": "fcm-1", "device_id": "dev-1", "user_id": "u1"},
+            {"token": "fcm-2", "device_id": "dev-2", "user_id": "u2"},
+        ],
+        label="Offer 9: 2 device(s)",
+    )
+
+    assert NotifyMatchingOfferJob().process_item(1, item) == "successful"
+    mock_session.query.return_value.filter.return_value.delete.assert_called_once()
