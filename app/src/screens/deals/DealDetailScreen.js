@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
@@ -8,8 +8,9 @@ import { SHADOWS, SPACING, TYPOGRAPHY } from '../../styles/theme';
 import useTheme from '../../hooks/useTheme';
 import useDataStore from '../../state/dataStore';
 import useFavoritesStore from '../../state/favoritesStore';
-import { channelTag, formatDiscountDisplay, formatExpiryShort } from '../../utils/dealAdapters';
+import { channelTag, formatDiscountDisplay, formatExpiryShort, mapApiOfferToDeal, slugify } from '../../utils/dealAdapters';
 import { toggleFavoriteDeal } from '../../utils/authGate';
+import { getOffer } from '../../services/dealsService';
 import BrandLogo from '../../components/BrandLogo';
 import CouponCodeBlock from '../../components/CouponCodeBlock';
 import DealHero from '../../components/DealHero';
@@ -55,10 +56,41 @@ const DealDetailScreen = () => {
   const brandsById = useDataStore((state) => state.brandsById);
   const favorite = useFavoritesStore((state) => state.favoriteIds.includes(id));
 
-  const deal = useMemo(() => deals.find((d) => d.id === id), [deals, id]);
-  const brand = deal ? brandsById[deal.brandId] : undefined;
+  const storeDeal = useMemo(() => deals.find((d) => d.id === id), [deals, id]);
+  const [fetchedDeal, setFetchedDeal] = useState(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchFailed, setFetchFailed] = useState(false);
 
-  if (!deal) {
+  // When the deal isn't in the local catalog (e.g. notification for a new
+  // offer not yet synced), fetch it individually from the API.
+  useEffect(() => {
+    if (storeDeal || !id) return;
+    setFetching(true);
+    setFetchFailed(false);
+    getOffer(id)
+      .then((raw) => {
+        if (!raw || raw.error) { setFetchFailed(true); return; }
+        setFetchedDeal(mapApiOfferToDeal(raw, slugify(raw.brand)));
+      })
+      .catch(() => setFetchFailed(true))
+      .finally(() => setFetching(false));
+  }, [id, storeDeal]);
+
+  const deal = storeDeal ?? fetchedDeal;
+  const brand = deal ? (brandsById[deal.brandId] ?? null) : undefined;
+
+  if (fetching) {
+    return (
+      <Screen style={styles.container}>
+        <TopAppBar showBack title="Coupon Details" hideProfile hideBorder />
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (!deal || fetchFailed) {
     return (
       <Screen style={styles.container}>
         <TopAppBar showBack title="Coupon Details" hideProfile hideBorder />

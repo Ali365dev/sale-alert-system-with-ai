@@ -470,15 +470,12 @@ export default function BankOffersScreen() {
       }
     }
 
-    // Sort — nearby uses GPS distance, otherwise user-selected sort
+    // Sort — nearby filters to 15 km radius then sorts by distance
     if (activeCity === 'nearby' && userGPS) {
       list = [...list]
         .map((b) => ({ ...b, _dist: cityDistKm(userGPS.lat, userGPS.lng, b.city) }))
-        .sort((a, b) => {
-          if (a._dist == null) return 1;
-          if (b._dist == null) return -1;
-          return a._dist - b._dist;
-        });
+        .filter((b) => b._dist != null && b._dist <= 15)
+        .sort((a, b) => a._dist - b._dist);
     } else if (sortMode === 'discount') {
       list = [...list].sort((a, b) => (b.max_discount ?? 0) - (a.max_discount ?? 0));
     } else if (sortMode === 'rating') {

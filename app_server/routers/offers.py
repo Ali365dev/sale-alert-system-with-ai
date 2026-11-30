@@ -15,6 +15,7 @@ from database.db import get_session
 from database.models import Brand, Offer, UserProfile
 from services.offer_delete import delete_offer_row
 from database.offer_retention import compute_offer_status
+from services.brand_names import matching_offer_brand_names
 from services.offer_matching import apply_personalized_offer_filter
 
 router = APIRouter(prefix="/api/offers", tags=["offers"])
@@ -97,18 +98,18 @@ def list_offers(
             q = apply_personalized_offer_filter(q, brands, categories)
         if region:
             # Brands for this country + global brands (country IS NULL).
-            regional_brands = [
+            regional_brands = {
                 r[0] for r in session.query(Brand.name)
                 .filter(
                     (Brand.country == region.upper()) | Brand.country.is_(None),
                     Brand.name.isnot(None),
                 )
                 .all()
-            ]
+            }
             # Always apply the brand filter even when the list is empty — an
             # empty list means no brands exist for this region so offers should
             # also be empty, not unfiltered (which would show all countries).
-            q = q.filter(Offer.brand.in_(regional_brands))
+            q = q.filter(Offer.brand.in_(matching_offer_brand_names(session, regional_brands)))
         if brand:
             q = q.filter(Offer.brand == brand)
         if source:

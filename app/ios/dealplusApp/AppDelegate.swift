@@ -34,14 +34,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     reactNativeDelegate = delegate
     reactNativeFactory = factory
 
-    window = UIWindow(frame: UIScreen.main.bounds)
-
-    factory.startReactNative(
-      withModuleName: "dealplusApp",
-      in: window,
-      launchOptions: launchOptions
-    )
-
+    // The window and React Native start in SceneDelegate: the iOS 27 SDK
+    // traps at launch if the app hasn't adopted the UIScene lifecycle.
     return true
   }
 
@@ -88,17 +82,43 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   ) {
     completionHandler()
   }
+}
 
-  /// Required so Google Sign-In can return to the app after the OAuth redirect.
-  func application(
-    _ app: UIApplication,
-    open url: URL,
-    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
-  ) -> Bool {
-    if GIDSignIn.sharedInstance.handle(url) {
-      return true
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    guard let windowScene = scene as? UIWindowScene,
+          let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+
+    let window = UIWindow(windowScene: windowScene)
+    self.window = window
+    // Several native modules still look up the window via the app delegate.
+    appDelegate.window = window
+
+    appDelegate.reactNativeFactory?.startReactNative(
+      withModuleName: "dealplusApp",
+      in: window,
+      launchOptions: nil
+    )
+
+    handleOpenURLs(connectionOptions.urlContexts)
+  }
+
+  /// With scenes, URL opens (the Google Sign-In OAuth redirect) arrive here
+  /// instead of application(_:open:options:).
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    handleOpenURLs(URLContexts)
+  }
+
+  private func handleOpenURLs(_ contexts: Set<UIOpenURLContext>) {
+    for context in contexts where GIDSignIn.sharedInstance.handle(context.url) {
+      return
     }
-    return false
   }
 }
 

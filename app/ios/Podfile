@@ -35,6 +35,18 @@ target 'dealplusApp' do
     # bogus 'UIUtilities' auto-link on current Xcode/SDKs, which then blocks
     # MobileCoreServices itself from being linked and leaves UTTypeConformsTo
     # undefined. Disable module auto-linking for that pod and link it manually.
+    # Xcode 27 rejects any target whose iOS deployment target is below 15.0
+    # (previously only a warning). Several pods (Firebase/Google privacy
+    # bundles, SDWebImage, RNDeviceInfo, ...) still declare 9.0–13.0.
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        current = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if current.nil? || Gem::Version.new(current) < Gem::Version.new(min_ios_version_supported)
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        end
+      end
+    end
+
     installer.pods_project.targets.each do |target|
       next unless target.name == 'RNCClipboard'
 

@@ -30,7 +30,6 @@ import { StatCard } from "../components/ui/StatCard";
 import { Tabs } from "../components/ui/Tabs";
 import { Icon } from "../components/icons";
 import { toast } from "../store/toastStore";
-import { useRegionStore } from "../store/regionStore";
 import { exportBrandsToCsv, exportBrandsToPdf } from "../utils/exportBrands";
 
 function formatDateTime(iso: string | null) {
@@ -220,7 +219,8 @@ function AllBrands({ brands, summary }: { brands: Brand[]; summary: { total: num
         (b) =>
           b.name.toLowerCase().includes(q) ||
           (b.website ?? "").toLowerCase().includes(q) ||
-          b.emails.some((e) => e.toLowerCase().includes(q)),
+          b.emails.some((e) => e.toLowerCase().includes(q)) ||
+          (b.country ?? "").toLowerCase().includes(q),
       )
     : byStatus;
   const hasFilters = !!(query || statusTab);
@@ -252,7 +252,7 @@ function AllBrands({ brands, summary }: { brands: Brand[]; summary: { total: num
             <TextInput
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by brand name, website, or sender email…"
+              placeholder="Search by brand name, website, sender email, or country…"
               aria-label="Search brands"
               autoComplete="off"
               autoCorrect="off"
@@ -334,8 +334,8 @@ function AllBrands({ brands, summary }: { brands: Brand[]; summary: { total: num
       <Card padded={false} style={{ overflow: "hidden" }}>
         <DataTable
           label="Brands"
-          columns="56px 40px minmax(160px, 1fr) 64px 112px minmax(180px, 1fr) 88px 136px 152px"
-          minWidth={1080}
+          columns="56px 40px minmax(160px, 1fr) 64px 112px minmax(180px, 1fr) 88px 72px 136px 152px"
+          minWidth={1150}
           stickyActions
         >
           <DataTableHead>
@@ -346,6 +346,7 @@ function AllBrands({ brands, summary }: { brands: Brand[]; summary: { total: num
             <span>Social</span>
             <span>Sender emails</span>
             <span>Status</span>
+            <span>Country</span>
             <span>Last searched</span>
             <span>Actions</span>
           </DataTableHead>
@@ -402,6 +403,9 @@ function AllBrands({ brands, summary }: { brands: Brand[]; summary: { total: num
                     {b.emails.length ? b.emails.join(", ") : "—"}
                   </span>
                   <Badge tone={b.is_active ? "success" : "neutral"}>{b.is_active ? "Active" : "Inactive"}</Badge>
+                  <span className="dt-muted" style={{ fontSize: 12, fontWeight: 500 }}>
+                    {b.country ?? <span className="dt-faint">—</span>}
+                  </span>
                   <span className="dt-date dt-muted">{formatDateTime(b.last_searched)}</span>
                   <span style={{ display: "flex", gap: 4 }}>
                     <IconButton icon={<Icon.image size={14} />} label="Adjust logo" variant="ghost" onClick={() => setLogoEditing(b)} />
@@ -477,8 +481,7 @@ function AddBrand() {
 
 export function BrandsManager() {
   const [tab, setTab] = useState("all");
-  const region = useRegionStore((s) => s.region);
-  const { data, isLoading, isError } = useBrands(region);
+  const { data, isLoading, isError } = useBrands();
 
   if (isLoading) return <div style={{ color: "var(--text-muted)" }}>Loading brands…</div>;
   if (isError || !data) return <div style={{ color: "var(--danger)" }}>Failed to load brands.</div>;

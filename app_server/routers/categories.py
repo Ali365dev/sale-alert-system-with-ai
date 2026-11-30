@@ -9,6 +9,7 @@ from sqlalchemy import func
 from core.security import require_admin
 from database.db import get_session
 from database.models import Brand, Category, Offer
+from services.brand_names import matching_offer_brand_names
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
@@ -44,7 +45,7 @@ def _counts_by_name(session, region: str | None = None) -> tuple[dict[str, int],
         Offer.category.isnot(None), Offer.category != ""
     )
     if regional_brand_names is not None:
-        offer_q = offer_q.filter(Offer.brand.in_(regional_brand_names))
+        offer_q = offer_q.filter(Offer.brand.in_(matching_offer_brand_names(session, regional_brand_names)))
     offer_counts = {name: count for name, count in offer_q.group_by(Offer.category).all() if name}
 
     brand_q = session.query(Brand)

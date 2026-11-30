@@ -10,6 +10,7 @@ from sqlalchemy import and_, case, func
 
 from database.db import get_session
 from database.models import Brand, Offer
+from services.brand_names import matching_offer_brand_names
 
 router = APIRouter(prefix="/api", tags=["overview"])
 
@@ -51,11 +52,11 @@ def _build_overview_payload(region: str | None) -> dict:
 
         brand_names: set[str] | None = None
         if region:
-            brand_names = {
+            brand_names = matching_offer_brand_names(session, {
                 b.name for b in session.query(Brand).filter(
                     Brand.country == region, Brand.name.isnot(None)
                 ).all()
-            }
+            })
 
         base_q = session.query(Offer)
         if brand_names is not None:

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,6 +40,7 @@ const SearchScreen = () => {
   const rememberSearch = useSearchHistoryStore((state) => state.rememberSearch);
   const clearSearches = useSearchHistoryStore((state) => state.clearSearches);
   const [storeSearches, setStoreSearches] = useState([]);
+  const liveTimer = useRef(null);
 
   const popularStores = useMemo(
     () => [...brands].sort((a, b) => (b.dealCount || 0) - (a.dealCount || 0) || a.name.localeCompare(b.name)).slice(0, 12),
@@ -105,6 +106,10 @@ const SearchScreen = () => {
             if (!t.trim()) {
               setShowResults(false);
               setSelectedCategory(null);
+              clearTimeout(liveTimer.current);
+            } else {
+              clearTimeout(liveTimer.current);
+              liveTimer.current = setTimeout(() => setShowResults(true), 300);
             }
           }}
           placeholder="Search stores & deals"

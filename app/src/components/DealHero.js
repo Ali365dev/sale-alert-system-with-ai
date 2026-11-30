@@ -6,8 +6,6 @@ import useTheme from '../hooks/useTheme';
 import BrandLogo from './BrandLogo';
 
 const HERO_HEIGHT = 230;
-// Email artwork is often a thin header strip; cropping it to cover shows nothing useful.
-const BANNER_RATIO = 2.2;
 
 /** Cover artwork for a deal: the offer's own image when it has one,
  * otherwise a branded panel — never an unrelated stock photo. */
@@ -15,7 +13,6 @@ const DealHero = ({ deal, brand, badge, expiryLabel, expiryUrgent }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [failed, setFailed] = useState(false);
-  const [banner, setBanner] = useState(false);
   // Deals cached before `hasOwnImage` existed only carry `image`; the category stock photos all come from Unsplash.
   const ownImage = deal.hasOwnImage ?? !/images\.unsplash\.com/.test(deal.image ?? '');
   const showImage = ownImage && deal.image && !failed;
@@ -26,13 +23,9 @@ const DealHero = ({ deal, brand, badge, expiryLabel, expiryUrgent }) => {
       {showImage ? (
         <FastImage
           source={{ uri: deal.image, priority: FastImage.priority.high }}
-          style={[styles.image, banner && styles.imageBanner]}
-          resizeMode={banner ? FastImage.resizeMode.contain : FastImage.resizeMode.cover}
+          style={styles.image}
+          resizeMode={FastImage.resizeMode.cover}
           onError={() => setFailed(true)}
-          onLoad={({ nativeEvent }) => {
-            const { width, height } = nativeEvent ?? {};
-            if (width && height && width / height > BANNER_RATIO) setBanner(true);
-          }}
           accessible
           accessibilityRole="image"
           accessibilityLabel={`Promotional image from ${name}`}
@@ -95,9 +88,6 @@ const createStyles = (colors) =>
     image: {
       width: '100%',
       height: '100%',
-    },
-    imageBanner: {
-      backgroundColor: colors.backgroundElement,
     },
     fallback: {
       flex: 1,
