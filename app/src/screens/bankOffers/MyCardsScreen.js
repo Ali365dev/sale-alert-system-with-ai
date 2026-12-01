@@ -20,6 +20,7 @@ import useBankCardsStore from '../../state/bankCardsStore';
 import { SUPPORTED_BANKS, getBankById } from '../../config/banks';
 import { BANK_CARDS } from '../../config/bankCards';
 import CARD_IMAGES from '../../config/cardImages';
+import BANK_LOGOS from '../../config/bankLogos';
 import { fetchBankOfferCounts } from '../../services/bankOffersApi';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
@@ -178,9 +179,15 @@ function BankStep({ onSelect, colors }) {
                   bankStepStyles.row,
                   !isLast && { borderBottomWidth: 1, borderBottomColor: colors.border },
                 ]}>
-                <View style={[bankStepStyles.avatar, { backgroundColor: bank.color }]}>
-                  <Text style={bankStepStyles.avatarTxt}>{bank.initials}</Text>
-                </View>
+                {BANK_LOGOS[bank.id] ? (
+                  <View style={[bankStepStyles.avatar, bankStepStyles.avatarImg, { borderColor: colors.border }]}>
+                    <Image source={BANK_LOGOS[bank.id]} style={bankStepStyles.logoImg} resizeMode="contain" />
+                  </View>
+                ) : (
+                  <View style={[bankStepStyles.avatar, { backgroundColor: bank.color }]}>
+                    <Text style={bankStepStyles.avatarTxt}>{bank.initials}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={[bankStepStyles.name, { color: colors.text }]}>{bank.name}</Text>
                   {cardCount > 0 && (
@@ -219,6 +226,8 @@ const bankStepStyles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
   },
   avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  avatarImg: { backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1 },
+  logoImg: { width: 36, height: 36 },
   avatarTxt: { color: '#fff', fontSize: 13, fontWeight: '800' },
   name: { fontSize: 15, fontWeight: '700' },
   sub: { fontSize: 12, marginTop: 2 },
@@ -675,9 +684,15 @@ export default function MyCardsScreen() {
                   s.bankRow,
                   !isLast && { borderBottomWidth: 1, borderBottomColor: colors.border },
                 ]}>
-                <View style={[s.bankAvatar, { backgroundColor: bank.color }]}>
-                  <Text style={s.bankAvatarTxt}>{bank.initials}</Text>
-                </View>
+                {BANK_LOGOS[bank.id] ? (
+                  <View style={[s.bankAvatar, s.bankAvatarImg, { borderColor: colors.border }]}>
+                    <Image source={BANK_LOGOS[bank.id]} style={s.bankLogoImg} resizeMode="contain" />
+                  </View>
+                ) : (
+                  <View style={[s.bankAvatar, { backgroundColor: bank.color }]}>
+                    <Text style={s.bankAvatarTxt}>{bank.initials}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={[s.bankName, { color: colors.text }]}>{bank.name}</Text>
                   {cardCount > 0 && (
@@ -773,6 +788,8 @@ const s = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
   },
   bankAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  bankAvatarImg: { backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1 },
+  bankLogoImg: { width: 36, height: 36 },
   bankAvatarTxt: { color: '#fff', fontSize: 13, fontWeight: '800' },
   bankName: { fontSize: 15, fontWeight: '700' },
   bankSub: { fontSize: 12, marginTop: 2 },

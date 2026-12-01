@@ -1,0 +1,25 @@
+const BANK_LOGOS = {
+  hbl:          require('../assets/images/banks/hbl.jpeg'),
+  mcb:          require('../assets/images/banks/mcb.jpeg'),
+  meezan:       require('../assets/images/banks/meezan_bank.jpeg'),
+  ubl:          require('../assets/images/banks/ubl.jpeg'),
+  alfalah:      require('../assets/images/banks/bank_alfalah.jpeg'),
+  scb:          require('../assets/images/banks/standard_chartered.jpeg'),
+  habibmetro:   require('../assets/images/banks/habib_metro.jpeg'),
+  askari:       require('../assets/images/banks/askari_bank.jpeg'),
+  albaraka:     require('../assets/images/banks/albaraka.jpeg'),
+  allied:       require('../assets/images/banks/allied_bank.jpeg'),
+  bankalhabib:  require('../assets/images/banks/bank_al_habib.jpeg'),
+  bankislami:   require('../assets/images/banks/bank_islam.jpeg'),
+  bankofpunjab: require('../assets/images/banks/bank_of_punjab.jpeg'),
+  easypaisa:    require('../assets/images/banks/easypaisa.jpeg'),
+  faysal:       require('../assets/images/banks/faysal_bank.jpeg'),
+  hblislamic:   require('../assets/images/banks/hbl_islamic.jpeg'),
+  jsbank:       require('../assets/images/banks/js_bank.jpeg'),
+  mcbislamic:   require('../assets/images/banks/mcb_islamic.jpeg'),
+  soneri:       require('../assets/images/banks/soneri_bank.jpeg'),
+  jazzcash:     require('../assets/images/banks/jazzcash.jpeg'),
+  dib:          require('../assets/images/banks/dib.jpeg'),
+};
+
+export default BANK_LOGOS;
