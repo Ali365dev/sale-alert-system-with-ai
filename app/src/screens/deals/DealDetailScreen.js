@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import Screen from '../../components/Screen';
-import { SHADOWS, SPACING, TYPOGRAPHY } from '../../styles/theme';
+import { SPACING, TYPOGRAPHY } from '../../styles/theme';
 import useTheme from '../../hooks/useTheme';
 import useDataStore from '../../state/dataStore';
 import useFavoritesStore from '../../state/favoritesStore';
@@ -13,13 +13,16 @@ import { toggleFavoriteDeal } from '../../utils/authGate';
 import { getOffer } from '../../services/dealsService';
 import BrandLogo from '../../components/BrandLogo';
 import CouponCodeBlock from '../../components/CouponCodeBlock';
-import DealHero from '../../components/DealHero';
+import DealHero, { dealHasOwnImage } from '../../components/DealHero';
 import EmptyState from '../../components/EmptyState';
 import FavoriteButton from '../../components/FavoriteButton';
 import PrimaryButton from '../../components/PrimaryButton';
 import TopAppBar from '../../components/TopAppBar';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Visible cover below the status bar, matching the bank offer detail cover.
+const COVER_H = 220;
+const CARD_OVERLAP = 24;
 
 const termsToBullets = (terms) =>
   String(terms || '')
@@ -29,25 +32,28 @@ const termsToBullets = (terms) =>
     .slice(0, 5);
 
 const expiryInfo = (expiresAt) => {
-  if (!expiresAt) return { label: 'Ongoing offer', urgent: false };
+  if (!expiresAt) return { label: 'Ongoing', urgent: false };
   const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / DAY_MS);
   if (days < 0) return { label: 'Expired', urgent: true };
-  if (days === 0) return { label: 'Ends today', urgent: true };
-  if (days === 1) return { label: 'Ends tomorrow', urgent: true };
-  if (days <= 7) return { label: `Ends in ${days} days`, urgent: false };
+  if (days === 0) return { label: 'Today', urgent: true };
+  if (days === 1) return { label: 'Tomorrow', urgent: true };
+  if (days <= 7) return { label: `${days} days left`, urgent: false };
   return { label: formatExpiryShort(expiresAt), urgent: false };
 };
 
-const InfoChip = ({ icon, label, styles, color }) => (
-  <View style={styles.infoChip}>
-    <Icon name={icon} size={14} color={color} />
-    <Text style={styles.infoChipText}>{label}</Text>
+const Stat = ({ label, value, valueStyle, styles, last }) => (
+  <View style={[styles.stat, !last && styles.statDivider]}>
+    <Text style={styles.statLabel}>{label}</Text>
+    <Text style={[styles.statValue, valueStyle]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+      {value}
+    </Text>
   </View>
 );
 
 const DealDetailScreen = () => {
   const route = useRoute();
   const navigation = useNavigation();
+  const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -55,6 +61,8 @@ const DealDetailScreen = () => {
   const deals = useDataStore((state) => state.deals);
   const brandsById = useDataStore((state) => state.brandsById);
   const favorite = useFavoritesStore((state) => state.favoriteIds.includes(id));
+  const [imageFailed, setImageFailed] = useState(false);
+  const [coverHidden, setCoverHidden] = useState(false);
 
   const storeDeal = useMemo(() => deals.find((d) => d.id === id), [deals, id]);
   const [fetchedDeal, setFetchedDeal] = useState(null);
@@ -83,7 +91,7 @@ const DealDetailScreen = () => {
     return (
       <Screen style={styles.container}>
         <TopAppBar showBack title="Coupon Details" hideProfile hideBorder />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       </Screen>
@@ -112,27 +120,38 @@ const DealDetailScreen = () => {
   const bullets = highlights ?? termsToBullets(deal.terms);
   const brandName = brand?.name ?? 'Featured store';
   const showAbout = deal.description && deal.description !== deal.title;
+  const darkCover = dealHasOwnImage(deal) && !imageFailed;
+  const lightHeader = darkCover && !coverHidden;
+  const iconColor = coverHidden ? colors.text : '#fff';
+
+  // Once the cover scrolls away, the floating buttons would sit over content,
+  // so the header turns into a solid bar. Only re-render when crossing the line.
+  const onScroll = (event) => {
+    const hidden = event.nativeEvent.contentOffset.y > COVER_H - 56;
+    if (hidden !== coverHidden) setCoverHidden(hidden);
+  };
+
+  const onShare = () =>
+    Share.share({ message: [`${deal.title} at ${brandName}`, linkUrl].filter(Boolean).join('\n') }).catch(() => {});
 
   return (
-    <Screen style={styles.container}>
-      <TopAppBar
-        showBack
-        title="Coupon Details"
-        hideProfile
-        hideBorder
-        rightSlot={<FavoriteButton active={favorite} onPress={() => toggleFavoriteDeal(deal.id)} />}
-      />
+    <View style={styles.container}>
+      {isFocused ? <StatusBar barStyle={lightHeader ? 'light-content' : 'dark-content'} /> : null}
 
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: SPACING.four }]} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={32}>
         <DealHero
           deal={deal}
           brand={brand}
-          badge={formatDiscountDisplay(deal)}
-          expiryLabel={expiry.label}
-          expiryUrgent={expiry.urgent}
+          height={insets.top + COVER_H}
+          topInset={insets.top}
+          onImageError={() => setImageFailed(true)}
         />
 
-        <View style={styles.headerBlock}>
+        <View style={styles.card}>
           <Pressable
             style={({ pressed }) => [styles.brandRow, pressed && styles.pressed]}
             disabled={!brand?.id}
@@ -146,59 +165,104 @@ const DealDetailScreen = () => {
               logoScale={brand?.logoScale}
               logoOffsetX={brand?.logoOffsetX}
               logoOffsetY={brand?.logoOffsetY}
-              size={44}
+              size={56}
               tone="filled"
             />
             <View style={styles.brandText}>
               <Text style={styles.brandName} numberOfLines={1}>
                 {brandName}
               </Text>
-              {brand?.id ? (
-                <Text style={styles.brandMeta} numberOfLines={1}>
-                  See all {brandName} deals
-                </Text>
-              ) : null}
+              <Text style={styles.brandMeta} numberOfLines={1}>
+                {[deal.category, brand?.id ? 'See all deals' : null].filter(Boolean).join(' · ')}
+              </Text>
             </View>
             {brand?.id ? <Icon name="chevron-forward" size={18} color={colors.textSecondary} /> : null}
           </Pressable>
 
           <Text style={styles.title}>{deal.title}</Text>
 
-          <View style={styles.infoRow}>
-            <InfoChip icon="storefront-outline" label={tag} styles={styles} color={colors.primary} />
-            <InfoChip icon="pricetags-outline" label={deal.category} styles={styles} color={colors.primary} />
-            {deal.isFeatured ? <InfoChip icon="shield-checkmark-outline" label="Verified" styles={styles} color={colors.success} /> : null}
+          <View style={styles.stats}>
+            <Stat label="Save" value={formatDiscountDisplay(deal) || 'Deal'} valueStyle={styles.statSale} styles={styles} />
+            <Stat
+              label="Valid"
+              value={expiry.label}
+              valueStyle={expiry.urgent ? styles.statUrgent : null}
+              styles={styles}
+            />
+            <Stat label="Shop" value={tag === 'ONLINE' ? 'Online' : 'In store'} styles={styles} last />
           </View>
         </View>
 
-        {deal.promoCode ? (
-          <CouponCodeBlock code={deal.promoCode} />
-        ) : (
-          <View style={styles.noCode}>
-            <Icon name="flash-outline" size={18} color={colors.success} />
-            <Text style={styles.noCodeText}>No code needed — the discount applies automatically.</Text>
-          </View>
-        )}
+        <View style={styles.body}>
+          {deal.promoCode ? (
+            <CouponCodeBlock code={deal.promoCode} />
+          ) : (
+            <View style={styles.noCode}>
+              <Icon name="flash-outline" size={18} color={colors.success} />
+              <Text style={styles.noCodeText}>No code needed. The discount applies automatically.</Text>
+            </View>
+          )}
 
-        {showAbout ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionHeading}>About this offer</Text>
-            <Text style={styles.about}>{deal.description}</Text>
-          </View>
-        ) : null}
+          {showAbout ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionHeading}>About this offer</Text>
+              <Text style={styles.about}>{deal.description}</Text>
+            </View>
+          ) : null}
 
-        <View style={styles.card}>
-          <Text style={styles.sectionHeading}>{highlights ? 'Highlights' : 'Terms & Conditions'}</Text>
-          <View style={styles.bulletList}>
-            {bullets.map((item, index) => (
-              <View key={`${index}-${item.slice(0, 12)}`} style={styles.bulletRow}>
-                <Icon name="checkmark-circle" size={18} color={colors.primary} style={styles.bulletIcon} />
-                <Text style={styles.bulletText}>{item}</Text>
+          {bullets.length > 0 ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionHeading}>{highlights ? 'Highlights' : 'Terms and conditions'}</Text>
+              <View style={styles.bulletList}>
+                {bullets.map((item, index) => (
+                  <View key={`${index}-${item.slice(0, 12)}`} style={styles.bulletRow}>
+                    <Icon name="checkmark-circle-outline" size={18} color={colors.primary} style={styles.bulletIcon} />
+                    <Text style={styles.bulletText}>{item}</Text>
+                  </View>
+                ))}
               </View>
-            ))}
-          </View>
+            </View>
+          ) : null}
         </View>
       </ScrollView>
+
+      <View
+        style={[
+          styles.headerOverlay,
+          { paddingTop: insets.top + 4, height: insets.top + 56 },
+          coverHidden && styles.headerSolid,
+        ]}
+        pointerEvents="box-none">
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={[styles.headerBtn, coverHidden && styles.headerBtnPlain]}
+          accessibilityRole="button"
+          accessibilityLabel="Back">
+          <Icon name="chevron-back" size={22} color={iconColor} />
+        </Pressable>
+        {coverHidden ? (
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {brandName}
+          </Text>
+        ) : null}
+        <View style={styles.headerRight}>
+          <Pressable
+            onPress={onShare}
+            style={[styles.headerBtn, coverHidden && styles.headerBtnPlain]}
+            accessibilityRole="button"
+            accessibilityLabel="Share offer">
+            <Icon name="share-outline" size={20} color={iconColor} />
+          </Pressable>
+          <View style={[styles.headerBtn, coverHidden && styles.headerBtnPlain]}>
+            <FavoriteButton
+              active={favorite}
+              onPress={() => toggleFavoriteDeal(deal.id)}
+              tint={favorite ? colors.primary : iconColor}
+              hitSlop={12}
+            />
+          </View>
+        </View>
+      </View>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + SPACING.three }]}>
         <PrimaryButton
@@ -208,7 +272,7 @@ const DealDetailScreen = () => {
           onPress={() => linkUrl && Linking.openURL(linkUrl)}
         />
       </View>
-    </Screen>
+    </View>
   );
 };
 
@@ -220,19 +284,74 @@ const createStyles = (colors) =>
       flex: 1,
       backgroundColor: colors.background,
     },
-    scroll: {
-      paddingHorizontal: SPACING.four - 4,
-      paddingTop: SPACING.two,
-      gap: SPACING.three + 4,
+    centered: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
     },
-    headerBlock: {
-      gap: 12,
+    scroll: {
+      paddingBottom: SPACING.four,
+    },
+    headerOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 12,
+    },
+    headerSolid: {
+      backgroundColor: colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    headerTitle: {
+      flex: 1,
+      marginTop: 10,
+      textAlign: 'center',
+      fontSize: 17,
+      lineHeight: 24,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    headerBtnPlain: {
+      backgroundColor: 'transparent',
+    },
+    headerRight: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    // Dark glass circles stay legible over any promo artwork, light or dark.
+    headerBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: 'rgba(0,0,0,0.38)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    card: {
+      marginHorizontal: SPACING.three,
+      marginTop: -CARD_OVERLAP,
+      padding: SPACING.three,
+      paddingBottom: 0,
+      gap: SPACING.three,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      shadowColor: '#000',
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 4,
     },
     brandRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 48,
+      minHeight: 56,
     },
     pressed: {
       opacity: 0.7,
@@ -240,45 +359,70 @@ const createStyles = (colors) =>
     brandText: {
       flex: 1,
       minWidth: 0,
+      gap: 2,
     },
     brandName: {
-      fontSize: 16,
+      fontSize: 18,
+      lineHeight: 24,
       fontWeight: '800',
       color: colors.text,
     },
     brandMeta: {
-      ...TYPOGRAPHY.small,
+      fontSize: 13,
+      lineHeight: 18,
       color: colors.textSecondary,
     },
     title: {
-      ...TYPOGRAPHY.headline,
+      ...TYPOGRAPHY.subtitle,
+      fontSize: 20,
+      lineHeight: 26,
       color: colors.text,
     },
-    infoRow: {
+    stats: {
       flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
+      marginHorizontal: -SPACING.three,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
     },
-    infoChip: {
-      flexDirection: 'row',
+    stat: {
+      flex: 1,
       alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
+      gap: 4,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
     },
-    infoChipText: {
-      fontSize: 13,
-      fontWeight: '600',
+    statDivider: {
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderRightColor: colors.border,
+    },
+    statLabel: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '500',
+      color: colors.textSecondary,
+    },
+    statValue: {
+      fontSize: 16,
+      lineHeight: 22,
+      fontWeight: '800',
       color: colors.text,
+      fontVariant: ['tabular-nums'],
+    },
+    statSale: {
+      color: colors.sale,
+    },
+    statUrgent: {
+      color: colors.primary,
+    },
+    body: {
+      paddingHorizontal: SPACING.three,
+      paddingTop: SPACING.four,
+      gap: SPACING.four,
     },
     noCode: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      gap: 12,
       padding: SPACING.three,
       borderRadius: 16,
       backgroundColor: colors.successBg,
@@ -289,14 +433,8 @@ const createStyles = (colors) =>
       fontWeight: '600',
       color: colors.text,
     },
-    card: {
+    section: {
       gap: 12,
-      padding: SPACING.three + 2,
-      borderRadius: 20,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      ...SHADOWS.card,
     },
     sectionHeading: {
       ...TYPOGRAPHY.subtitle,
@@ -312,7 +450,7 @@ const createStyles = (colors) =>
     },
     bulletRow: {
       flexDirection: 'row',
-      gap: 10,
+      gap: 12,
     },
     bulletIcon: {
       marginTop: 3,
@@ -324,7 +462,7 @@ const createStyles = (colors) =>
       flex: 1,
     },
     footer: {
-      paddingHorizontal: SPACING.four - 4,
+      paddingHorizontal: SPACING.three,
       paddingTop: SPACING.three,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,

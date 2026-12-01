@@ -9,6 +9,7 @@ import {
   useBottomSheetTimingConfigs,
 } from '@gorhom/bottom-sheet';
 import { Easing } from 'react-native-reanimated';
+import FastImage from '@d11/react-native-fast-image';
 import { copyCode } from '../utils/copyCode';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { RADIUS } from '../styles/theme';
@@ -16,6 +17,7 @@ import useTheme from '../hooks/useTheme';
 import useDataStore from '../state/dataStore';
 import useFavoritesStore from '../state/favoritesStore';
 import BrandLogo from './BrandLogo';
+import { dealHasOwnImage } from './DealHero';
 import FavoriteButton from './FavoriteButton';
 import { channelTag } from '../utils/dealAdapters';
 import { isLoggedIn, toggleFavoriteDeal } from '../utils/authGate';
@@ -36,7 +38,8 @@ const expiresOn = (expiresAt) => {
   return `Expires on ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 };
 
-const SNAP_POINTS = ['75%'];
+// Opens at 75%; scrolling the content up first grows the sheet to full height.
+const SNAP_POINTS = ['75%', '100%'];
 
 const SheetContainer = ({ children }) =>
   Platform.OS === 'ios' ? <FullWindowOverlay>{children}</FullWindowOverlay> : children;
@@ -52,6 +55,7 @@ const CouponSheet = ({ deal, brand, presentKey = 0, onClose }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [copied, setCopied] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   // Keep last deal for content so the sheet isn't empty while presenting.
   const lastDealRef = useRef(deal);
   const lastBrandRef = useRef(brand);
@@ -71,6 +75,7 @@ const CouponSheet = ({ deal, brand, presentKey = 0, onClose }) => {
   useEffect(() => {
     if (!deal || !presentKey) return undefined;
     setCopied(false);
+    setImageFailed(false);
     // Double rAF: wait until BottomSheetModal is committed (same fix as LoginPromptSheet).
     // Calling present() in the same tick as mount often no-ops on the first tap.
     let nested;
@@ -126,12 +131,14 @@ const CouponSheet = ({ deal, brand, presentKey = 0, onClose }) => {
   const isOnline = tag === 'ONLINE';
   const linkUrl = activeDeal?.website || activeBrand?.website;
   const steps = useMemo(() => howToSteps(name, code), [name, code]);
+  const showImage = dealHasOwnImage(activeDeal) && !imageFailed;
 
   return (
     <BottomSheetModal
       ref={sheetRef}
       onDismiss={onClose}
       snapPoints={SNAP_POINTS}
+      topInset={insets.top}
       animationConfigs={animationConfigs}
       enableDynamicSizing={false}
       enablePanDownToClose
@@ -179,6 +186,19 @@ const CouponSheet = ({ deal, brand, presentKey = 0, onClose }) => {
               />
             </View>
           </View>
+
+          {showImage ? (
+            <FastImage
+              source={{ uri: activeDeal.image, priority: FastImage.priority.high }}
+              style={styles.offerImage}
+              resizeMode={FastImage.resizeMode.cover}
+              onError={() => setImageFailed(true)}
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={`Promotional image from ${name}`}
+              testID="coupon-sheet-image"
+            />
+          ) : null}
 
           <View style={styles.summaryRow}>
             <View style={styles.logoCol}>
@@ -327,6 +347,12 @@ const createStyles = (colors) =>
       paddingHorizontal: 20,
       paddingBottom: 16,
       gap: 20,
+    },
+    offerImage: {
+      width: '100%',
+      aspectRatio: 16 / 9,
+      borderRadius: 16,
+      backgroundColor: colors.backgroundElement,
     },
     summaryRow: {
       flexDirection: 'row',

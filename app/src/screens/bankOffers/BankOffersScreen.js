@@ -28,6 +28,7 @@ import ViewSwitcher from '../../components/ViewSwitcher';
 import useViewMode from '../../hooks/useViewMode';
 import { SUPPORTED_BANKS } from '../../config/banks';
 import { showToast } from '../../utils/CustomToast';
+import { BANK_SORT_OPTIONS, DEFAULT_BANK_SORT, sortBusinesses } from '../../utils/bankOfferSort';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const PAD = 16;
@@ -56,11 +57,6 @@ const CATEGORY_MATCH = {
 const isOtherCategory = (cat) =>
   !Object.values(CATEGORY_MATCH).some((p) => p.test(cat || ''));
 
-const SORT_OPTIONS = [
-  { id: 'popular', label: 'Popular (most reviews)' },
-  { id: 'discount', label: 'Most discount' },
-  { id: 'rating', label: 'Highest rated' },
-];
 
 // Known city center coordinates for proximity estimation on the listing screen
 const CITY_COORDS = {
@@ -319,7 +315,7 @@ export default function BankOffersScreen() {
 
   const [activeCategory, setActiveCategory] = useState('all');
   const [activeBank, setActiveBank] = useState(route.params?.bankFilter ?? null);
-  const [sortMode, setSortMode] = useState('popular');
+  const [sortMode, setSortMode] = useState(DEFAULT_BANK_SORT);
   const [onlyMyCards, setOnlyMyCards] = useState(false);
   const [activeCity, setActiveCity] = useState(null);
   const [userGPS, setUserGPS] = useState(null);
@@ -476,10 +472,8 @@ export default function BankOffersScreen() {
         .map((b) => ({ ...b, _dist: cityDistKm(userGPS.lat, userGPS.lng, b.city) }))
         .filter((b) => b._dist != null && b._dist <= 15)
         .sort((a, b) => a._dist - b._dist);
-    } else if (sortMode === 'discount') {
-      list = [...list].sort((a, b) => (b.max_discount ?? 0) - (a.max_discount ?? 0));
-    } else if (sortMode === 'rating') {
-      list = [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    } else {
+      list = sortBusinesses(list, sortMode);
     }
 
     return list;
@@ -647,7 +641,7 @@ export default function BankOffersScreen() {
           accessibilityLabel="Sort offers"
           style={[styles.filterPill, { borderColor: colors.border, backgroundColor: colors.surface }]}>
           <Text style={[styles.filterPillText, { color: colors.text }]} numberOfLines={1}>
-            {SORT_OPTIONS.find((o) => o.id === sortMode)?.label}
+            {BANK_SORT_OPTIONS.find((o) => o.id === sortMode)?.label}
           </Text>
           <Icon name="chevron-down" size={12} color={colors.textSecondary} />
         </Pressable>
@@ -784,7 +778,7 @@ export default function BankOffersScreen() {
         ref={sortSheetRef}
         title="Sort by"
         subtitle="Order places by"
-        options={SORT_OPTIONS}
+        options={BANK_SORT_OPTIONS}
         selected={sortMode}
         onSelect={setSortMode}
         snapPoint="40%"

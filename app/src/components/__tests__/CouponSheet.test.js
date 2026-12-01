@@ -53,3 +53,20 @@ test('back control calls onClose', async () => {
   await fireEvent.press(getByLabelText('Close coupon'));
   expect(onClose).toHaveBeenCalled();
 });
+
+test('shows the offer image when the offer has its own artwork', async () => {
+  const withImage = { ...deal, image: 'https://cdn.myntra.com/sale.jpg', hasOwnImage: true };
+  const { getByTestId, getByLabelText } = await render(
+    <CouponSheet deal={withImage} brand={brand} presentKey={1} onClose={() => {}} />,
+  );
+  expect(getByTestId('coupon-sheet-image')).toBeTruthy();
+  expect(getByLabelText('Promotional image from Myntra')).toBeTruthy();
+});
+
+test('shows no image for offers without their own artwork', async () => {
+  const stock = { ...deal, image: 'https://images.unsplash.com/stock.jpg' };
+  const { queryByTestId } = await render(
+    <CouponSheet deal={stock} brand={brand} presentKey={1} onClose={() => {}} />,
+  );
+  expect(queryByTestId('coupon-sheet-image')).toBeNull();
+});

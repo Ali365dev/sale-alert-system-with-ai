@@ -134,7 +134,7 @@ const BrandListScreen = () => {
         titleAlign="left"
         hideProfile
         hideBorder
-        style={{ backgroundColor: colors.surface }}
+        style={{ backgroundColor: colors.background }}
         rightIcon={searchOpen ? 'close-outline' : 'search-outline'}
         rightIconLabel={searchOpen ? 'Close search' : 'Search'}
         onPressRight={toggleSearch}
@@ -188,12 +188,12 @@ const createStyles = (colors) =>
     searchWrap: {
       paddingHorizontal: GRID_PAD,
       paddingBottom: SPACING.two,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
     },
     chipsScroll: {
       flexGrow: 0,
       flexShrink: 0,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
     },
     chips: {
       paddingHorizontal: GRID_PAD,

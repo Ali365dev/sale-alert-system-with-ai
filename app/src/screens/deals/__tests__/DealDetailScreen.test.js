@@ -4,6 +4,7 @@ let mockParams = { id: 'd1' };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
   useRoute: () => ({ name: 'DealDetailScreen', params: mockParams }),
+  useIsFocused: () => true,
   // authGate pulls in NavigationUtil, which builds a container ref at import time.
   createNavigationContainerRef: () => ({ isReady: () => false, navigate: jest.fn() }),
   CommonActions: { reset: jest.fn() },
@@ -16,6 +17,9 @@ jest.mock('@d11/react-native-fast-image', () => {
   FastImage.resizeMode = { cover: 'cover', contain: 'contain' };
   return FastImage;
 });
+
+// The real service pulls in region detection, which needs native geolocation.
+jest.mock('../../../services/dealsService', () => ({ getOffer: jest.fn(() => Promise.resolve(null)) }));
 
 jest.mock('../../../utils/CustomToast', () => ({
   showSuccessToast: jest.fn(),
@@ -57,12 +61,13 @@ beforeEach(() => {
   setDeal();
 });
 
-test('shows the offer image as a cover with discount and expiry pills', async () => {
+test('shows the offer image as a full-bleed cover with save, validity and channel stats', async () => {
   const { getByTestId, getByText, getByLabelText } = await render(<DealDetailScreen />);
   expect(getByTestId('deal-hero-image')).toBeTruthy();
   expect(getByLabelText('Promotional image from Acme')).toBeTruthy();
   expect(getByText('70% OFF')).toBeTruthy();
-  expect(getByText('Ongoing offer')).toBeTruthy();
+  expect(getByText('Ongoing')).toBeTruthy();
+  expect(getByText('Online')).toBeTruthy();
   expect(getByText('Up to 70% off the winter edit')).toBeTruthy();
   expect(getByText('Highlights')).toBeTruthy();
   expect(getByText('Up to 70% off on entire stock')).toBeTruthy();
@@ -96,8 +101,18 @@ test('shop button opens the store and the brand row opens the brand page', async
   expect(mockNavigate).toHaveBeenCalledWith('BrandDetailScreen', { id: 'acme' });
 });
 
+test('floating header buttons go back and share the offer', async () => {
+  const { Share } = require('react-native');
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({});
+  const { getByLabelText } = await render(<DealDetailScreen />);
+  await fireEvent.press(getByLabelText('Share offer'));
+  expect(share).toHaveBeenCalledWith({ message: 'Up to 70% off the winter edit at Acme\nhttps://acme.com' });
+  expect(getByLabelText('Back')).toBeTruthy();
+  expect(getByLabelText('Add to favorites')).toBeTruthy();
+});
+
 test('shows a not-found state for an unknown offer', async () => {
   mockParams = { id: 'missing' };
-  const { getByText } = await render(<DealDetailScreen />);
-  expect(getByText('Coupon not found')).toBeTruthy();
+  const { findByText } = await render(<DealDetailScreen />);
+  expect(await findByText('Coupon not found')).toBeTruthy();
 });
